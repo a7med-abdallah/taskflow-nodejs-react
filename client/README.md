@@ -1,32 +1,43 @@
-# React + TypeScript + Vite
+# TaskFlow Client (React + TypeScript + Vite)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Frontend web application for **TaskFlow**, built with **React**, **TypeScript**, **Vite**, **Tailwind CSS v4**, **Zustand**, **TanStack React Query**, **Axios**, and **Socket.io Client**.
 
-Currently, two official plugins are available:
+## Prerequisites
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Node.js** `>= 20` (v22 recommended)
+- Running instance of the TaskFlow backend (`../server`)
 
-## React Compiler
+## Environment Setup
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+1. Check `.env` (already configured for local development) or copy from `.env.example`:
+   ```env
+   VITE_API_URL=http://localhost:5000/api/v1
+   VITE_SOCKET_URL=http://localhost:5000
+   ```
 
-## Expanding the Oxlint configuration
+## Running Locally
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+```bash
+# Install dependencies
+npm install
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+# Start Vite dev server
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Client runs on `http://localhost:5173`.
+
+## Scripts
+
+- `npm run dev` — Start development server with HMR
+- `npm run build` — Type-check (`tsc -b`) and build production bundle into `dist/`
+- `npm run lint` — Run ESLint
+- `npm run preview` — Preview production build locally
+
+## Production Deployment (Vercel / Netlify)
+
+- Set **Root Directory** to `client`.
+- **Build Command:** `npm run build`
+- **Output Directory:** `dist`
+- Set `VITE_API_URL` and `VITE_SOCKET_URL` in your hosting provider's environment variables before building.
+- `vercel.json` is included to rewrite all routes to `/index.html` for React Router SPA support.

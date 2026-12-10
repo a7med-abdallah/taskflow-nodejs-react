@@ -5,17 +5,24 @@ export interface User {
   name: string;
   email: string;
   avatar: string | null;
-  createdAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// What the server returns after login / register / refresh
+export interface AuthSession {
+  user: User;
+  accessToken: string;
 }
 
 interface AuthState {
   user: User | null;
+  // Kept in memory only (never in localStorage) -> safer against XSS
   accessToken: string | null;
+  // false until we know if the user is logged in (first refresh finished)
   isInitialized: boolean;
   setAuth: (user: User, accessToken: string) => void;
-  setAccessToken: (accessToken: string) => void;
   clearAuth: () => void;
-  setInitialized: (value: boolean) => void;
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -23,7 +30,5 @@ export const useAuthStore = create<AuthState>((set) => ({
   accessToken: null,
   isInitialized: false,
   setAuth: (user, accessToken) => set({ user, accessToken, isInitialized: true }),
-  setAccessToken: (accessToken) => set({ accessToken }),
   clearAuth: () => set({ user: null, accessToken: null, isInitialized: true }),
-  setInitialized: (isInitialized) => set({ isInitialized }),
 }));

@@ -1,33 +1,26 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
-
-const refreshTokenSchema = new mongoose.Schema(
-  {
-    tokenHash: { type: String, required: true },
-    expiresAt: { type: Date, required: true },
-  },
-  { _id: false, timestamps: { createdAt: true, updatedAt: false } }
-);
+import { AUTH } from '../../config/constants.js';
 
 const userSchema = new mongoose.Schema(
   {
     name: {
       type: String,
-      required: [true, 'Name is required'],
+      required: true,
       trim: true,
       minlength: 2,
       maxlength: 60,
     },
     email: {
       type: String,
-      required: [true, 'Email is required'],
+      required: true,
       unique: true,
       lowercase: true,
       trim: true,
     },
     password: {
       type: String,
-      required: [true, 'Password is required'],
+      required: true,
       minlength: 8,
       select: false,
     },
@@ -35,18 +28,22 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
-    refreshTokens: {
-      type: [refreshTokenSchema],
-      default: [],
-      select: false,
-    },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+    toJSON: {
+      // What the client receives: { id, name, email, avatar, createdAt, updatedAt }
+      transform(_doc, ret) {
+        const { _id, __v, password, ...rest } = ret;
+        return { id: _id.toString(), ...rest };
+      },
+    },
+  }
 );
 
 userSchema.pre('save', async function () {
   if (!this.isModified('password')) return;
-  this.password = await bcrypt.hash(this.password, 12);
+  this.password = await bcrypt.hash(this.password, AUTH.BCRYPT_ROUNDS);
 });
 
 userSchema.methods.comparePassword = async function (candidatePassword) {

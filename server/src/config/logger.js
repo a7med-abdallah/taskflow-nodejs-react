@@ -1,8 +1,15 @@
 import pino from 'pino';
 import { env } from './env.js';
 
+const LEVELS = {
+  production: 'info',
+  development: 'debug',
+  test: 'silent',
+};
+
 export const logger = pino({
-  level: env.NODE_ENV === 'production' ? 'info' : 'debug',
+  level: LEVELS[env.NODE_ENV],
+  redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
   transport:
     env.NODE_ENV === 'development'
       ? {

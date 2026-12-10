@@ -1,16 +1,19 @@
 import { z } from 'zod';
 
+// Messages are i18n keys, translated by the validate middleware.
+const email = z.string().trim().toLowerCase().email('validation.invalidEmail');
+
 export const registerSchema = z.object({
   body: z.object({
-    name: z.string().trim().min(2, 'Name must be at least 2 characters').max(60),
-    email: z.string().trim().email('Invalid email address'),
-    password: z.string().min(8, 'Password must be at least 8 characters').max(100),
+    name: z.string().trim().min(2, 'validation.nameMin').max(60, 'validation.nameMax'),
+    email,
+    password: z.string().min(8, 'validation.passwordMin').max(100, 'validation.passwordMax'),
   }),
 });
 
 export const loginSchema = z.object({
   body: z.object({
-    email: z.string().trim().email('Invalid email address'),
-    password: z.string().min(1, 'Password is required'),
+    email,
+    password: z.string().min(1, 'validation.passwordRequired'),
   }),
 });

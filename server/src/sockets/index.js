@@ -1,7 +1,8 @@
 import { Server } from 'socket.io';
-import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
+import { registerAuthHandlers, socketAuth } from './socketAuth.js';
+import { registerRoomHandlers, rooms } from './rooms.js';
 
 let io;
 
@@ -13,48 +14,29 @@ export function initSocket(httpServer) {
     },
   });
 
-  io.use((socket, next) => {
-    const token = socket.handshake.auth?.token;
-    if (!token) {
-      return next(new Error('Unauthorized: missing token'));
-    }
-    try {
-      const payload = jwt.verify(token, env.JWT_ACCESS_SECRET);
-      socket.userId = payload.sub;
-      next();
-    } catch {
-      next(new Error('Unauthorized: invalid token'));
-    }
-  });
+  // 1) Check the access token before accepting the connection
+  io.use(socketAuth);
 
   io.on('connection', (socket) => {
-    logger.debug({ userId: socket.userId, socketId: socket.id }, 'Socket connected');
-    socket.join(`user:${socket.userId}`);
+    const { userId } = socket.data;
+    logger.debug({ userId, socketId: socket.id }, 'Socket connected');
 
-    socket.on('workspace:join', (workspaceId) => {
-      socket.join(`workspace:${workspaceId}`);
-    });
+    // 2) Every user has a private room (for personal notifications)
+    socket.join(rooms.user(userId));
 
-    socket.on('workspace:leave', (workspaceId) => {
-      socket.leave(`workspace:${workspaceId}`);
-    });
+    // 3) Register event handlers
+    registerAuthHandlers(socket);
+    registerRoomHandlers(socket);
 
-    socket.on('board:join', (boardId) => {
-      socket.join(`board:${boardId}`);
-    });
-
-    socket.on('board:leave', (boardId) => {
-      socket.leave(`board:${boardId}`);
-    });
-
-    socket.on('disconnect', () => {
-      logger.debug({ userId: socket.userId, socketId: socket.id }, 'Socket disconnected');
+    socket.on('disconnect', (reason) => {
+      logger.debug({ userId, socketId: socket.id, reason }, 'Socket disconnected');
     });
   });
 
   return io;
 }
 
+// Use it from services to send events, e.g. getIO().to(rooms.board(id)).emit('task:moved', task)
 export function getIO() {
   if (!io) {
     throw new Error('Socket.io has not been initialized');

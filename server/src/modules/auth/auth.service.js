@@ -1,141 +1,47 @@
-import crypto from 'crypto';
-import jwt from 'jsonwebtoken';
-import { env } from '../../config/env.js';
-import { AppError } from '../../utils/AppError.js';
+import { AppError } from '../../errors/AppError.js';
 import { User } from './user.model.js';
+import { signAccessToken } from './token.utils.js';
+import * as sessionService from './session.service.js';
 
-function hashToken(token) {
-  return crypto.createHash('sha256').update(token).digest('hex');
+// meta = { userAgent, ip } -> saved with the session (useful for "active devices" later)
+
+export async function registerUser({ name, email, password }, meta) {
+  const exists = await User.exists({ email });
+  if (exists) throw new AppError('AUTH_EMAIL_EXISTS');
+
+  const user = await User.create({ name, email, password });
+  const refreshToken = await sessionService.createSession(user.id, meta);
+
+  return { user, accessToken: signAccessToken(user.id), refreshToken };
 }
 
-function signAccessToken(userId) {
-  return jwt.sign({ sub: userId }, env.JWT_ACCESS_SECRET, {
-    expiresIn: env.JWT_ACCESS_EXPIRES_IN,
-  });
-}
-
-function signRefreshToken(userId) {
-  return jwt.sign({ sub: userId }, env.JWT_REFRESH_SECRET, {
-    expiresIn: env.JWT_REFRESH_EXPIRES_IN,
-  });
-}
-
-function sanitizeUser(user) {
-  return {
-    id: user._id,
-    name: user.name,
-    email: user.email,
-    avatar: user.avatar,
-    createdAt: user.createdAt,
-  };
-}
-
-function getRefreshExpiryDate() {
-  return new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-}
-
-export async function registerUser({ name, email, password }) {
-  const existing = await User.findOne({ email });
-  if (existing) {
-    throw new AppError('Email is already registered', 409);
-  }
-
-  const user = new User({ name, email, password });
-  const accessToken = signAccessToken(user._id.toString());
-  const refreshToken = signRefreshToken(user._id.toString());
-
-  user.refreshTokens.push({
-    tokenHash: hashToken(refreshToken),
-    expiresAt: getRefreshExpiryDate(),
-  });
-  await user.save();
-
-  return {
-    user: sanitizeUser(user),
-    accessToken,
-    refreshToken,
-  };
-}
-
-export async function loginUser({ email, password }) {
-  const user = await User.findOne({ email }).select('+password +refreshTokens');
+export async function loginUser({ email, password }, meta) {
+  const user = await User.findOne({ email }).select('+password');
   if (!user || !(await user.comparePassword(password))) {
-    throw new AppError('Invalid email or password', 401);
+    throw new AppError('AUTH_INVALID_CREDENTIALS');
   }
 
-  const accessToken = signAccessToken(user._id.toString());
-  const refreshToken = signRefreshToken(user._id.toString());
+  const refreshToken = await sessionService.createSession(user.id, meta);
 
-  // Prune expired tokens and keep at most 5 active sessions
-  const now = new Date();
-  user.refreshTokens = user.refreshTokens.filter((t) => t.expiresAt > now).slice(-4);
-  user.refreshTokens.push({
-    tokenHash: hashToken(refreshToken),
-    expiresAt: getRefreshExpiryDate(),
-  });
-  await user.save();
-
-  return {
-    user: sanitizeUser(user),
-    accessToken,
-    refreshToken,
-  };
+  return { user, accessToken: signAccessToken(user.id), refreshToken };
 }
 
-export async function refreshSession(rawRefreshToken) {
-  if (!rawRefreshToken) {
-    throw new AppError('Refresh token missing', 401);
-  }
+export async function refreshSession(oldRefreshToken, meta) {
+  const { userId, refreshToken } = await sessionService.rotateSession(oldRefreshToken, meta);
 
-  let payload;
-  try {
-    payload = jwt.verify(rawRefreshToken, env.JWT_REFRESH_SECRET);
-  } catch {
-    throw new AppError('Invalid or expired refresh token', 401);
-  }
-
-  const user = await User.findById(payload.sub).select('+refreshTokens');
+  const user = await User.findById(userId);
   if (!user) {
-    throw new AppError('User no longer exists', 401);
+    await sessionService.revokeAllSessions(userId);
+    throw new AppError('AUTH_USER_NOT_FOUND');
   }
 
-  const incomingHash = hashToken(rawRefreshToken);
-  const tokenIndex = user.refreshTokens.findIndex((t) => t.tokenHash === incomingHash);
-
-  // Reuse detection: valid JWT signature, but token was already rotated/revoked
-  if (tokenIndex === -1) {
-    user.refreshTokens = [];
-    await user.save();
-    throw new AppError('Refresh token reuse detected. Please log in again.', 401);
-  }
-
-  // Rotate token: remove old, issue new pair
-  user.refreshTokens.splice(tokenIndex, 1);
-  const newAccessToken = signAccessToken(user._id.toString());
-  const newRefreshToken = signRefreshToken(user._id.toString());
-
-  user.refreshTokens.push({
-    tokenHash: hashToken(newRefreshToken),
-    expiresAt: getRefreshExpiryDate(),
-  });
-  await user.save();
-
-  return {
-    user: sanitizeUser(user),
-    accessToken: newAccessToken,
-    refreshToken: newRefreshToken,
-  };
+  return { user, accessToken: signAccessToken(user.id), refreshToken };
 }
 
-export async function logoutUser(rawRefreshToken) {
-  if (!rawRefreshToken) return;
-  try {
-    const payload = jwt.verify(rawRefreshToken, env.JWT_REFRESH_SECRET);
-    const incomingHash = hashToken(rawRefreshToken);
-    await User.findByIdAndUpdate(payload.sub, {
-      $pull: { refreshTokens: { tokenHash: incomingHash } },
-    });
-  } catch {
-    // Ignore invalid/expired token on logout
-  }
+export async function logoutUser(refreshToken) {
+  await sessionService.revokeSession(refreshToken);
+}
+
+export async function logoutAllDevices(userId) {
+  await sessionService.revokeAllSessions(userId);
 }

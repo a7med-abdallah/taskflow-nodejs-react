@@ -1,69 +1,54 @@
-import { env } from '../../config/env.js';
 import { catchAsync } from '../../utils/catchAsync.js';
+import { sendSuccess } from '../../utils/response.js';
+import { t } from '../../utils/i18n.js';
+import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from './auth.cookies.js';
 import * as authService from './auth.service.js';
 
-const REFRESH_COOKIE_NAME = 'taskflow_refresh';
-
-function setRefreshCookie(res, token) {
-  res.cookie(REFRESH_COOKIE_NAME, token, {
-    httpOnly: true,
-    secure: env.COOKIE_SECURE,
-    sameSite: env.COOKIE_SECURE ? 'none' : 'lax',
-    path: '/api/v1/auth',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
-  });
-}
-
-function clearRefreshCookie(res) {
-  res.clearCookie(REFRESH_COOKIE_NAME, {
-    httpOnly: true,
-    secure: env.COOKIE_SECURE,
-    sameSite: env.COOKIE_SECURE ? 'none' : 'lax',
-    path: '/api/v1/auth',
-  });
-}
+// Info about the device that is logging in
+const clientMeta = (req) => ({
+  userAgent: req.get('user-agent') ?? null,
+  ip: req.ip ?? null,
+});
 
 export const register = catchAsync(async (req, res) => {
-  const { user, accessToken, refreshToken } = await authService.registerUser(req.validated.body);
+  const { user, accessToken, refreshToken } = await authService.registerUser(
+    req.validated.body,
+    clientMeta(req)
+  );
   setRefreshCookie(res, refreshToken);
-  res.status(201).json({
-    status: 'success',
-    data: { user, accessToken },
-  });
+  sendSuccess(res, { user, accessToken }, 201);
 });
 
 export const login = catchAsync(async (req, res) => {
-  const { user, accessToken, refreshToken } = await authService.loginUser(req.validated.body);
+  const { user, accessToken, refreshToken } = await authService.loginUser(
+    req.validated.body,
+    clientMeta(req)
+  );
   setRefreshCookie(res, refreshToken);
-  res.status(200).json({
-    status: 'success',
-    data: { user, accessToken },
-  });
+  sendSuccess(res, { user, accessToken });
 });
 
 export const refresh = catchAsync(async (req, res) => {
-  const token = req.cookies?.[REFRESH_COOKIE_NAME];
-  const { user, accessToken, refreshToken } = await authService.refreshSession(token);
+  const { user, accessToken, refreshToken } = await authService.refreshSession(
+    readRefreshCookie(req),
+    clientMeta(req)
+  );
   setRefreshCookie(res, refreshToken);
-  res.status(200).json({
-    status: 'success',
-    data: { user, accessToken },
-  });
+  sendSuccess(res, { user, accessToken });
 });
 
 export const logout = catchAsync(async (req, res) => {
-  const token = req.cookies?.[REFRESH_COOKIE_NAME];
-  await authService.logoutUser(token);
+  await authService.logoutUser(readRefreshCookie(req));
   clearRefreshCookie(res);
-  res.status(200).json({
-    status: 'success',
-    message: 'Logged out successfully',
-  });
+  sendSuccess(res, { message: t(req.lang, 'auth.loggedOut') });
+});
+
+export const logoutAll = catchAsync(async (req, res) => {
+  await authService.logoutAllDevices(req.user.id);
+  clearRefreshCookie(res);
+  sendSuccess(res, { message: t(req.lang, 'auth.loggedOutAll') });
 });
 
 export const getMe = catchAsync(async (req, res) => {
-  res.status(200).json({
-    status: 'success',
-    data: { user: req.user },
-  });
+  sendSuccess(res, { user: req.user });
 });
